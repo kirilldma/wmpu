@@ -20,6 +20,9 @@
     espEnabled: true, boxEsp: true, skeletonEsp: true, nameEsp: true, flagsEsp: true, healthEsp: false,
     hitmarkers: true, fovCircle: false, watermark: true, indicators: true, crosshair: false,
     thirdPerson: false, camFov: 34,
+    // Custom Model
+    customModelEnabled: false, modelPreset: 'Blocky Steve', modelUrl: '',
+    modelMode: 'Auto (Bones / Ragdoll)', modelScale: 100, modelOffsetY: 0, modelRotY: 0,
     // Misc
     infiniteCoins: false, unlockAll: true, zeroGravity: false, freezeWumpus: false,
     zombieMode: false, physgun: false,
@@ -34,7 +37,11 @@
     renderQueue: [], eventCallbacks: {}, luaCallbacks: {},
     activeTab: 'RAGE', camAngles: { theta: 0, phi: Math.PI/2.5, radius: 10 }, isDraggingCam: false,
     props: [], physgunState: { body: null, dist: 0 },
-    network: { peer: null, connections: [], remotePlayers: {}, skeletons: {} }
+    network: { peer: null, connections: [], remotePlayers: {}, skeletons: {} },
+    customModel: {
+      active: false, name: 'Default Wumpus', kind: null, rootGroup: null,
+      segments: null, baseScale: 1, bones: null
+    }
   };
   
   // Inject PeerJS for Multiplayer
@@ -101,6 +108,20 @@
       'Camera / View': [
         { type: 'checkbox', id: 'thirdPerson', label: '3rd Person (Hold Right Click)' },
         { type: 'slider', id: 'camFov', label: 'Override FOV', min: 10, max: 150, unit: '°' }
+      ],
+      'Model Changer': [
+        { type: 'checkbox', id: 'customModelEnabled', label: 'Replace Wumpus Model' },
+        { type: 'combobox', id: 'modelPreset', label: 'Preset Model', options: ['Blocky Steve', 'Roblox Noob', 'Cyber Dummy', 'Robot (GLB)', 'Soldier (GLB)'] },
+        { type: 'button', id: 'btn_model_preset', label: 'Load Selected Preset', onclick: "window.__SK_MODEL_PRESET__()" },
+        { type: 'input', id: 'modelUrl', label: 'Model URL (.glb / .gltf / .obj / .fbx)', placeholder: 'https://.../model.glb' },
+        { type: 'button', id: 'btn_model_url', label: 'Load from URL', onclick: "window.__SK_MODEL_URL__()" },
+        { type: 'button', id: 'btn_model_file', label: 'Upload File (.glb / .gltf / .obj / .fbx)', onclick: "window.__SK_MODEL_FILE__()" },
+        { type: 'combobox', id: 'modelMode', label: 'Rig / Follow Mode', options: ['Auto (Bones / Ragdoll)', 'Rigid (Torso)', 'Rigid (Pelvis)'] },
+        { type: 'slider', id: 'modelScale', label: 'Model Scale', min: 10, max: 300, unit: '%' },
+        { type: 'slider', id: 'modelOffsetY', label: 'Vertical Offset', min: -150, max: 150, unit: '' },
+        { type: 'slider', id: 'modelRotY', label: 'Yaw Rotation', min: -180, max: 180, unit: '°' },
+        { type: 'button', id: 'btn_model_restore', label: 'Restore Default Wumpus', onclick: "window.__SK_MODEL_RESTORE__()" },
+        { type: 'text', id: 'model_status', label: 'Model: Default Wumpus' }
       ]
     },
     'MISC': {
@@ -406,7 +427,13 @@
   // LOADING SPLASH SCREEN
   // -------------------------------------------------------------------------
   const CHANGELOG = [
-      { ver: 'v1.4', tag: 'LATEST', date: '2026-10-10', items: [
+      { ver: 'v1.5', tag: 'LATEST', date: '2026-12-14', items: [
+          '+ Custom Model Loader: Replace Wumpus with .glb/.gltf/.obj/.fbx or presets',
+          '+ Local file upload & direct URL loading (with Draco support)',
+          '+ Auto humanoid bone retargeting + Rigid torso/pelvis modes',
+          '+ Live scale, Y offset & yaw rotation sliders + Restore Wumpus'
+      ]},
+      { ver: 'v1.4', date: '2026-10-10', items: [
           '+ Multiplayer 2.0: Real Wumpus models (no more red blocks!)',
           '+ Multiplayer Physics: Added full player-to-player collision',
           '✓ Improved multiplayer sync rate and precision'
@@ -571,6 +598,12 @@
         width: 100%; height: 120px; background: #191919; border: 1px solid #0c0c0c; color: #cdcdcd;
         font-family: Consolas, monospace; font-size: 11px; padding: 4px; resize: none; outline: none; box-sizing: border-box;
     }
+    .sk-input {
+        width: 100%; height: 20px; background: #191919; border: 1px solid #0c0c0c; color: #cdcdcd;
+        font-family: Verdana, sans-serif; font-size: 11px; padding: 0 5px; outline: none; box-sizing: border-box;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,0.04);
+    }
+    .sk-input:focus { border-color: #97b621; }
   `;
   const style = document.createElement('style'); style.innerHTML = css; document.head.appendChild(style);
 
@@ -600,11 +633,20 @@
             document.getElementById('skl-'+id).className = `sk-label ${val?'active':''}`;
         }
         else if(el.type === 'range') {
-            document.getElementById('skv-'+id).innerText = val;
+            document.getElementById('skv-'+id).innerText = val + (el.dataset.unit || '');
             document.getElementById('skf-'+id).style.width = `${((val - el.min) / (el.max - el.min)) * 100}%`;
         }
         else if(el.tagName === 'SELECT') { el.value = val; }
         else if(el.tagName === 'TEXTAREA') { if(programmatic) el.value = val; }
+        else if(el.tagName === 'INPUT') { if(programmatic) el.value = val; }
+        else if(el.tagName === 'SPAN') { el.innerText = val; }
+    }
+    if (id === 'customModelEnabled') {
+        if (val && !runtime.customModel.rootGroup) {
+            window.__SK_MODEL_PRESET__?.();
+        } else {
+            modelApplyVisibility(resolveGame());
+        }
     }
     if(runtime.luaCallbacks[id]) { try { runtime.luaCallbacks[id](val); } catch(e){ console.error(e); } }
   };
@@ -706,6 +748,441 @@
       });
       runtime.props = [];
   };
+
+  // ---- Custom Model Loader (replaces Wumpus visual model) ----
+  const MODEL_PRESET_URLS = {
+      'Robot (GLB)': 'https://raw.githubusercontent.com/mrdoob/three.js/r169/examples/models/gltf/RobotExpressive/RobotExpressive.glb',
+      'Soldier (GLB)': 'https://raw.githubusercontent.com/mrdoob/three.js/r169/examples/models/gltf/Soldier.glb'
+  };
+  const MODEL_SEGMENTS = ['head', 'torso', 'pelvis', 'armL', 'armR', 'foreL', 'foreR', 'legL', 'legR'];
+
+  function modelDisposeObject(root) {
+      if (!root) return;
+      const mats = new Set();
+      root.traverse(o => {
+          try { o.geometry?.dispose?.(); } catch(_) {}
+          if (o.material) {
+              (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => mats.add(m));
+          }
+      });
+      mats.forEach(m => {
+          ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'].forEach(k => {
+              try { m[k]?.dispose?.(); } catch(_) {}
+          });
+          try { m.dispose?.(); } catch(_) {}
+      });
+  }
+
+  function modelApplyVisibility(g) {
+      const cm = runtime.customModel;
+      const showCustom = Boolean(state.customModelEnabled && cm.rootGroup);
+      if (g?.wumpus) {
+          if (g.wumpus.root) g.wumpus.root.visible = !showCustom;
+          if (g.wumpus.segments) {
+              for (const s in g.wumpus.segments) {
+                  g.wumpus.segments[s].visible = !showCustom;
+              }
+          }
+      }
+      if (cm.rootGroup) cm.rootGroup.visible = showCustom;
+  }
+
+  function modelClearScene(g) {
+      const cm = runtime.customModel;
+      if (cm.rootGroup) {
+          if (cm.rootGroup.parent) cm.rootGroup.parent.remove(cm.rootGroup);
+          else if (g?.scene) g.scene.remove(cm.rootGroup);
+          modelDisposeObject(cm.rootGroup);
+      }
+      cm.rootGroup = null;
+      cm.segments = null;
+      cm.bones = null;
+      cm.kind = null;
+      cm.baseScale = 1;
+      cm.active = false;
+      cm.name = 'Default Wumpus';
+      modelApplyVisibility(g);
+  }
+
+  function modelPrepareMaterials(T, object) {
+      object.traverse(o => {
+          if (!o.isMesh) return;
+          o.frustumCulled = false;
+          if (!o.material) {
+              o.material = new T.MeshStandardMaterial({ color: 0xd8dce8, roughness: 0.55, metalness: 0.1 });
+          } else {
+              const mats = Array.isArray(o.material) ? o.material : [o.material];
+              mats.forEach(m => {
+                  if (m.isMeshStandardMaterial && m.metalness > 0.85 && !m.envMap) {
+                      m.metalness = 0.45;
+                  }
+              });
+          }
+      });
+  }
+
+  function modelDetectHumanoidBones(object) {
+      const allBones = [];
+      const depthOf = (node) => {
+          let d = 0, cur = node;
+          while (cur.parent) { d++; cur = cur.parent; }
+          return d;
+      };
+      object.traverse(o => {
+          if (o.isBone) allBones.push({ bone: o, name: (o.name || '').toLowerCase(), depth: depthOf(o) });
+      });
+      if (!allBones.length) return null;
+
+      const pick = (patterns, exclude) => {
+          for (const re of patterns) {
+              const found = allBones.find(b => re.test(b.name) && (!exclude || !exclude.test(b.name)));
+              if (found) return found;
+          }
+          return null;
+      };
+
+      const map = {
+          pelvis: pick([/hips/, /pelvis/]),
+          torso: pick([/spine2/, /upperchest/, /chest/, /torso/, /spine1/, /spine/, /abdomen/]),
+          head: pick([/^head$/, /mixamorig.*head/, /\bhead\b/, /head/], /end|top|nub|eye|jaw|ear/),
+          armL: pick([/left.*upper.*arm/, /upperarm[_.]?l$/, /leftarm/, /arm[_.]?l$/], /fore|lower|hand|clavicle|shoulder/),
+          armR: pick([/right.*upper.*arm/, /upperarm[_.]?r$/, /rightarm/, /arm[_.]?r$/], /fore|lower|hand|clavicle|shoulder/),
+          foreL: pick([/left.*fore.*arm/, /left.*lower.*arm/, /forearm[_.]?l$/, /lowerarm[_.]?l$/, /fore[_.]?l$/]),
+          foreR: pick([/right.*fore.*arm/, /right.*lower.*arm/, /forearm[_.]?r$/, /lowerarm[_.]?r$/, /fore[_.]?r$/]),
+          legL: pick([/left.*up.*leg/, /left.*thigh/, /upperleg[_.]?l$/, /thigh[_.]?l$/, /upleg[_.]?l$/]),
+          legR: pick([/right.*up.*leg/, /right.*thigh/, /upperleg[_.]?r$/, /thigh[_.]?r$/, /upleg[_.]?r$/]),
+      };
+
+      const matched = [];
+      const T = resolveGame()?.THREE;
+      if (!T) return null;
+      for (const seg in map) {
+          const entry = map[seg];
+          if (!entry) continue;
+          const restWorldQ = new T.Quaternion();
+          entry.bone.updateWorldMatrix(true, false);
+          entry.bone.getWorldQuaternion(restWorldQ);
+          matched.push({
+              seg,
+              bone: entry.bone,
+              depth: entry.depth,
+              restWorldQ,
+              restLocalQ: entry.bone.quaternion.clone()
+          });
+      }
+      if (matched.length < 2) return null;
+      matched.sort((a, b) => a.depth - b.depth);
+      return matched;
+  }
+
+  function modelInstallObject(g, objOrSegs, label, forcedKind = null) {
+      const T = g.THREE;
+      modelClearScene(g);
+      const cm = runtime.customModel;
+      const rootGroup = new T.Group();
+      rootGroup.name = 'skCustomModelRoot';
+
+      if (forcedKind === 'segmented') {
+          for (const seg of MODEL_SEGMENTS) {
+              if (objOrSegs[seg]) rootGroup.add(objOrSegs[seg]);
+          }
+          cm.kind = 'segmented';
+          cm.segments = objOrSegs;
+          cm.baseScale = 1;
+      } else {
+          const obj = objOrSegs;
+          modelPrepareMaterials(T, obj);
+          obj.position.set(0, 0, 0);
+          obj.rotation.set(0, 0, 0);
+          obj.scale.set(1, 1, 1);
+          obj.updateMatrixWorld(true);
+
+          const box = new T.Box3().setFromObject(obj);
+          if (box.isEmpty()) throw new Error('Model has empty geometry');
+          const size = box.getSize(new T.Vector3());
+          const center = box.getCenter(new T.Vector3());
+          const maxDim = Math.max(size.y, size.x * 0.6, size.z * 0.6, 0.001);
+          const baseScale = 1.85 / maxDim;
+
+          // Place bottom near floor (torso at y~0.38 -> floor offset -0.38 / baseScale)
+          obj.position.set(-center.x, -box.min.y - (0.38 / baseScale), -center.z);
+          rootGroup.add(obj);
+          rootGroup.updateMatrixWorld(true);
+
+          const bones = modelDetectHumanoidBones(obj);
+          cm.baseScale = baseScale;
+          cm.bones = bones;
+          cm.kind = bones ? 'skinned' : 'rigid';
+      }
+
+      g.scene.add(rootGroup);
+      cm.rootGroup = rootGroup;
+      cm.name = label;
+      cm.active = true;
+
+      window.__SK_VAL__('customModelEnabled', true, true);
+      const tag = cm.kind === 'skinned' ? 'Rigged' : cm.kind === 'segmented' ? 'Ragdoll' : 'Rigid';
+      window.__SK_VAL__('model_status', `Model: ${label} [${tag}]`, true);
+      modelApplyVisibility(g);
+      window.__SK_LOG__({ r: 151, g: 182, b: 33 }, `[Model] Loaded ${label} (${tag})`);
+  }
+
+  function modelBuildPreset(T, presetName) {
+      const segs = {};
+      MODEL_SEGMENTS.forEach(s => { segs[s] = new T.Group(); });
+      const mat = (color, opts = {}) => new T.MeshStandardMaterial({ color, roughness: 0.65, metalness: 0.05, ...opts });
+      const addBox = (parent, w, h, d, m, x = 0, y = 0, z = 0) => {
+          const mesh = new T.Mesh(new T.BoxGeometry(w, h, d), m);
+          mesh.position.set(x, y, z);
+          parent.add(mesh);
+          return mesh;
+      };
+
+      if (presetName === 'Blocky Steve') {
+          const skin = mat(0xc69072), hair = mat(0x3a2417), eyeW = mat(0xffffff), eyeB = mat(0x49359c);
+          const shirt = mat(0x00a4a4), pants = mat(0x2d2d8e), shoe = mat(0x555555);
+          addBox(segs.head, 0.56, 0.56, 0.56, skin, 0, 0.34, 0);
+          addBox(segs.head, 0.58, 0.16, 0.58, hair, 0, 0.56, 0);
+          addBox(segs.head, 0.14, 0.08, 0.02, eyeW, 0.12, 0.34, 0.28);
+          addBox(segs.head, 0.14, 0.08, 0.02, eyeW, -0.12, 0.34, 0.28);
+          addBox(segs.head, 0.07, 0.08, 0.03, eyeB, 0.10, 0.34, 0.285);
+          addBox(segs.head, 0.07, 0.08, 0.03, eyeB, -0.10, 0.34, 0.285);
+          addBox(segs.torso, 0.52, 0.42, 0.28, shirt, 0, 0.14, 0);
+          addBox(segs.pelvis, 0.50, 0.18, 0.27, pants, 0, 0, 0);
+          addBox(segs.armL, 0.20, 0.20, 0.20, shirt, 0, -0.06, 0);
+          addBox(segs.armR, 0.20, 0.20, 0.20, shirt, 0, -0.06, 0);
+          addBox(segs.foreL, 0.18, 0.24, 0.18, skin, 0, -0.10, 0);
+          addBox(segs.foreR, 0.18, 0.24, 0.18, skin, 0, -0.10, 0);
+          addBox(segs.legL, 0.22, 0.24, 0.22, pants, 0, -0.08, 0);
+          addBox(segs.legR, 0.22, 0.24, 0.22, pants, 0, -0.08, 0);
+          addBox(segs.legL, 0.23, 0.10, 0.30, shoe, 0, -0.21, 0.04);
+          addBox(segs.legR, 0.23, 0.10, 0.30, shoe, 0, -0.21, 0.04);
+      } else if (presetName === 'Roblox Noob') {
+          const yellow = mat(0xf5cd30), blue = mat(0x0d69ac), green = mat(0x4b974b), black = mat(0x111111);
+          const headMesh = new T.Mesh(new T.CylinderGeometry(0.27, 0.27, 0.48, 18), yellow);
+          headMesh.position.set(0, 0.32, 0);
+          segs.head.add(headMesh);
+          addBox(segs.head, 0.05, 0.09, 0.04, black, 0.09, 0.36, 0.26);
+          addBox(segs.head, 0.05, 0.09, 0.04, black, -0.09, 0.36, 0.26);
+          addBox(segs.head, 0.16, 0.04, 0.04, black, 0, 0.22, 0.26);
+          addBox(segs.torso, 0.54, 0.40, 0.28, blue, 0, 0.14, 0);
+          addBox(segs.pelvis, 0.52, 0.18, 0.27, green, 0, 0, 0);
+          addBox(segs.armL, 0.20, 0.20, 0.20, yellow, 0, -0.06, 0);
+          addBox(segs.armR, 0.20, 0.20, 0.20, yellow, 0, -0.06, 0);
+          addBox(segs.foreL, 0.19, 0.22, 0.19, yellow, 0, -0.09, 0);
+          addBox(segs.foreR, 0.19, 0.22, 0.19, yellow, 0, -0.09, 0);
+          addBox(segs.legL, 0.24, 0.26, 0.24, green, 0, -0.10, 0);
+          addBox(segs.legR, 0.24, 0.26, 0.24, green, 0, -0.10, 0);
+      } else {
+          // Cyber Dummy (Skeet neon armor)
+          const armor = mat(0x1d2028, { roughness: 0.35, metalness: 0.4 });
+          const glow = new T.MeshBasicMaterial({ color: 0x97b621 });
+          addBox(segs.head, 0.44, 0.48, 0.46, armor, 0, 0.32, 0);
+          addBox(segs.head, 0.38, 0.12, 0.04, glow, 0, 0.34, 0.23);
+          addBox(segs.torso, 0.50, 0.42, 0.28, armor, 0, 0.14, 0);
+          addBox(segs.torso, 0.18, 0.18, 0.04, glow, 0, 0.16, 0.145);
+          addBox(segs.pelvis, 0.44, 0.18, 0.24, armor, 0, 0, 0);
+          addBox(segs.armL, 0.16, 0.20, 0.16, armor, 0, -0.06, 0);
+          addBox(segs.armR, 0.16, 0.20, 0.16, armor, 0, -0.06, 0);
+          addBox(segs.foreL, 0.15, 0.22, 0.15, glow, 0, -0.09, 0);
+          addBox(segs.foreR, 0.15, 0.22, 0.15, glow, 0, -0.09, 0);
+          addBox(segs.legL, 0.20, 0.28, 0.22, armor, 0, -0.11, 0);
+          addBox(segs.legR, 0.20, 0.28, 0.22, armor, 0, -0.11, 0);
+      }
+      return segs;
+  }
+
+  async function modelLoadExternal(g, source, label, isLocalFile = false) {
+      window.__SK_VAL__('model_status', 'Loading ' + label + '...', true);
+      const lower = (label || '').toLowerCase();
+      let ext = lower.endsWith('.glb') ? 'glb'
+              : lower.endsWith('.gltf') ? 'gltf'
+              : lower.endsWith('.obj') ? 'obj'
+              : lower.endsWith('.fbx') ? 'fbx'
+              : '';
+
+      try {
+          let buf = null;
+          let text = null;
+          if (isLocalFile) {
+              if (ext === 'obj') text = await source.text();
+              else buf = await source.arrayBuffer();
+          } else if (!ext) {
+              const res = await fetch(source);
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              buf = await res.arrayBuffer();
+              const hdr = new Uint8Array(buf.slice(0, 16));
+              const magic = String.fromCharCode(...hdr.slice(0, 4));
+              if (magic === 'glTF') ext = 'glb';
+              else if (String.fromCharCode(...hdr).includes('Kaydara')) ext = 'fbx';
+              else if (String.fromCharCode(...hdr).trimStart().startsWith('{')) ext = 'gltf';
+              else ext = 'obj';
+              isLocalFile = true;
+          }
+
+          let loadedObj = null;
+          if (ext === 'glb' || ext === 'gltf') {
+              const [{ GLTFLoader }, { DRACOLoader }] = await Promise.all([
+                  import('three/addons/loaders/GLTFLoader.js'),
+                  import('three/addons/loaders/DRACOLoader.js')
+              ]);
+              const loader = new GLTFLoader();
+              const draco = new DRACOLoader();
+              draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+              loader.setDRACOLoader(draco);
+              const gltf = isLocalFile
+                  ? await new Promise((res, rej) => loader.parse(buf, '', res, rej))
+                  : await loader.loadAsync(source);
+              loadedObj = gltf.scene || gltf.scenes?.[0];
+          } else if (ext === 'obj') {
+              const { OBJLoader } = await import('three/addons/loaders/OBJLoader.js');
+              const loader = new OBJLoader();
+              loadedObj = isLocalFile
+                  ? loader.parse(text ?? new TextDecoder().decode(buf))
+                  : await loader.loadAsync(source);
+          } else if (ext === 'fbx') {
+              const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js');
+              const loader = new FBXLoader();
+              loadedObj = isLocalFile
+                  ? loader.parse(buf, '')
+                  : await loader.loadAsync(source);
+          } else {
+              throw new Error('Unsupported format (use .glb, .gltf, .obj, or .fbx)');
+          }
+
+          if (!loadedObj) throw new Error('Loader returned empty scene');
+          modelInstallObject(g, loadedObj, label);
+      } catch (err) {
+          console.error('[gamesense model]', err);
+          window.__SK_VAL__('model_status', 'Error: ' + (err?.message || err), true);
+          window.__SK_LOG__({ r: 220, g: 70, b: 70 }, '[Model] Failed: ' + (err?.message || err));
+      }
+  }
+
+  function modelUpdateFrame(g) {
+      if (!g) return;
+      modelApplyVisibility(g);
+      const cm = runtime.customModel;
+      if (!state.customModelEnabled || !cm.rootGroup || !g.ragdoll?.bodies) return;
+
+      const T = g.THREE;
+      const bodies = g.ragdoll.bodies;
+      const userScale = (Number(state.modelScale) || 100) / 100;
+      const offsetY = (Number(state.modelOffsetY) || 0) * 0.01;
+      const yawRad = ((Number(state.modelRotY) || 0) * Math.PI) / 180;
+      const yawQ = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), yawRad);
+
+      if (cm.kind === 'segmented' && cm.segments) {
+          const tp = bodies.torso ? bodies.torso.translation() : { x: 0, y: 0, z: 0 };
+          const v = new T.Vector3();
+          const q = new T.Quaternion();
+          for (const seg of MODEL_SEGMENTS) {
+              const b = bodies[seg];
+              const mSeg = cm.segments[seg];
+              if (!b || !mSeg) continue;
+              mSeg.visible = b.isEnabled();
+              const t = b.translation();
+              const r = b.rotation();
+              v.set((t.x - tp.x) * userScale, (t.y - tp.y) * userScale, (t.z - tp.z) * userScale).applyQuaternion(yawQ);
+              mSeg.position.set(tp.x + v.x, tp.y + v.y + offsetY, tp.z + v.z);
+              q.set(r.x, r.y, r.z, r.w);
+              mSeg.quaternion.copy(yawQ).multiply(q);
+              mSeg.scale.setScalar(userScale);
+          }
+          return;
+      }
+
+      const useBones = cm.kind === 'skinned' && cm.bones && state.modelMode === 'Auto (Bones / Ragdoll)';
+      if (useBones) {
+          const anchor = bodies.pelvis || bodies.torso;
+          if (!anchor) return;
+          const t = anchor.translation();
+          cm.rootGroup.position.set(t.x, t.y + offsetY, t.z);
+          cm.rootGroup.quaternion.copy(yawQ);
+          cm.rootGroup.scale.setScalar(cm.baseScale * userScale);
+          cm.rootGroup.updateMatrixWorld(true);
+
+          const curQ = new T.Quaternion();
+          const targetWorldQ = new T.Quaternion();
+          const parentWorldQ = new T.Quaternion();
+          for (const entry of cm.bones) {
+              const b = bodies[entry.seg];
+              if (!b || !b.isEnabled()) continue;
+              const r = b.rotation();
+              curQ.set(r.x, r.y, r.z, r.w);
+              targetWorldQ.copy(yawQ).multiply(curQ).multiply(entry.restWorldQ);
+              if (entry.bone.parent) {
+                  entry.bone.parent.updateWorldMatrix(true, false);
+                  entry.bone.parent.getWorldQuaternion(parentWorldQ);
+                  entry.bone.quaternion.copy(parentWorldQ).invert().multiply(targetWorldQ);
+              } else {
+                  entry.bone.quaternion.copy(targetWorldQ);
+              }
+              entry.bone.updateMatrix();
+              entry.bone.updateMatrixWorld(false, false);
+          }
+          return;
+      }
+
+      if (cm.bones) {
+          for (const entry of cm.bones) entry.bone.quaternion.copy(entry.restLocalQ);
+      }
+      const segName = state.modelMode === 'Rigid (Pelvis)' ? 'pelvis' : 'torso';
+      const anchor = bodies[segName] || bodies.torso;
+      if (!anchor) return;
+      const t = anchor.translation();
+      const r = anchor.rotation();
+      cm.rootGroup.position.set(t.x, t.y + offsetY, t.z);
+      cm.rootGroup.quaternion.set(r.x, r.y, r.z, r.w).multiply(yawQ);
+      cm.rootGroup.scale.setScalar(cm.baseScale * userScale);
+  }
+
+  window.__SK_MODEL_PRESET__ = () => {
+      const g = resolveGame();
+      if (!g || !g.scene || !g.THREE) return;
+      const preset = state.modelPreset || 'Blocky Steve';
+      if (MODEL_PRESET_URLS[preset]) {
+          modelLoadExternal(g, MODEL_PRESET_URLS[preset], preset + '.glb', false);
+      } else {
+          const segs = modelBuildPreset(g.THREE, preset);
+          modelInstallObject(g, segs, preset, 'segmented');
+      }
+  };
+
+  window.__SK_MODEL_URL__ = () => {
+      const g = resolveGame();
+      if (!g || !g.scene || !g.THREE) return;
+      const url = (state.modelUrl || '').trim();
+      if (!url) return alert('Paste a direct .glb / .gltf / .obj / .fbx URL first!');
+      const name = url.split('?')[0].split('/').pop() || 'custom_model';
+      modelLoadExternal(g, url, name, false);
+  };
+
+  window.__SK_MODEL_FILE__ = () => {
+      const g = resolveGame();
+      if (!g || !g.scene || !g.THREE) return;
+      const inp = document.createElement('input');
+      inp.type = 'file';
+      inp.accept = '.glb,.gltf,.obj,.fbx';
+      inp.style.display = 'none';
+      inp.onchange = async () => {
+          const file = inp.files && inp.files[0];
+          inp.remove();
+          if (!file) return;
+          await modelLoadExternal(g, file, file.name, true);
+      };
+      document.body.appendChild(inp);
+      inp.click();
+  };
+
+  window.__SK_MODEL_RESTORE__ = () => {
+      const g = resolveGame();
+      window.__SK_VAL__('customModelEnabled', false, true);
+      modelClearScene(g);
+      window.__SK_VAL__('model_status', 'Model: Default Wumpus', true);
+      window.__SK_LOG__({ r: 151, g: 182, b: 33 }, '[Model] Restored default Wumpus');
+  };
+
   
   // ---- Multiplayer helpers ----
   function mpUpdateLobby() {
@@ -881,12 +1358,15 @@
                     html += `<label class="sk-control"><div class="sk-cb-wrap"><input type="checkbox" id="${el.id}" style="display:none;" onchange="window.__SK_VAL__('${el.id}', this.checked)" ${c?'checked':''}><div class="sk-cb-box ${c?'checked':''}" id="skb-${el.id}"></div><span class="sk-label ${c?'active':''}" id="skl-${el.id}">${el.label}</span></div></label>`;
                 } else if (el.type === 'slider') {
                     const v = state[el.id]; const pct = ((v - el.min) / (el.max - el.min)) * 100;
-                    html += `<div class="sk-slider-cont"><div class="sk-slider-top"><span class="sk-label">${el.label}</span><span class="sk-slider-val" id="skv-${el.id}">${v}${el.unit||''}</span></div><div class="sk-slider-track"><div class="sk-slider-fill" id="skf-${el.id}" style="width:${pct}%"></div><input type="range" class="sk-slider-input" id="${el.id}" min="${el.min}" max="${el.max}" value="${v}" oninput="window.__SK_VAL__('${el.id}', this.value)"></div></div>`;
+                    html += `<div class="sk-slider-cont"><div class="sk-slider-top"><span class="sk-label">${el.label}</span><span class="sk-slider-val" id="skv-${el.id}">${v}${el.unit||''}</span></div><div class="sk-slider-track"><div class="sk-slider-fill" id="skf-${el.id}" style="width:${pct}%"></div><input type="range" class="sk-slider-input" id="${el.id}" data-unit="${el.unit||''}" min="${el.min}" max="${el.max}" value="${v}" oninput="window.__SK_VAL__('${el.id}', this.value)"></div></div>`;
                 } else if (el.type === 'combobox') {
                     html += `<div class="sk-select-cont"><div class="sk-label" style="margin-bottom:2px;">${el.label}</div><select class="sk-select" id="${el.id}" onchange="window.__SK_VAL__('${el.id}', this.value)">${el.options.map(o => `<option value="${o}" ${o===state[el.id]?'selected':''}>${o}</option>`).join('')}</select></div>`;
                 } else if (el.type === 'button') {
                     // Safe injection format using double quotes around the onclick value, assuming el.onclick only has single quotes
                     html += `<button class="sk-button" onclick="${el.onclick}">${el.label}</button>`;
+                } else if (el.type === 'input') {
+                    const sv = String(state[el.id] || '').replace(/"/g, '&quot;');
+                    html += `<div class="sk-select-cont"><div class="sk-label" style="margin-bottom:2px;">${el.label}</div><input type="text" id="${el.id}" class="sk-input" placeholder="${el.placeholder||''}" value="${sv}" oninput="window.__SK_VAL__('${el.id}', this.value)"></div>`;
                 } else if (el.type === 'textarea') {
                     html += `<textarea id="${el.id}" class="sk-textarea" oninput="window.__SK_VAL__('${el.id}', this.value)">${state[el.id]}</textarea>`;
                 } else if (el.type === 'text') {
@@ -1160,7 +1640,7 @@
           }
         }
       }
-      if (state.nameEsp) { ctx.font = '10px Tahoma, sans-serif'; ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.fillText('Wumpus', (minX + maxX) / 2, minY - 16); }
+      if (state.nameEsp) { const eName = (state.customModelEnabled && runtime.customModel.rootGroup) ? runtime.customModel.name : 'Wumpus'; ctx.font = '10px Tahoma, sans-serif'; ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.fillText(eName, (minX + maxX) / 2, minY - 16); }
       if (state.healthEsp) {
           ctx.fillStyle = '#000'; ctx.fillRect(bx - 6, by - 1, 4, bh + 2);
           ctx.fillStyle = '#97b621'; ctx.fillRect(bx - 5, by, 2, bh);
@@ -1209,6 +1689,7 @@
             } else {
                 if (camera.fov !== 34) { camera.fov = 34; camera.updateProjectionMatrix(); }
             }
+            try { modelUpdateFrame(g); } catch(e) {}
             window.__SK_ORIG_RENDER__.call(this, scene, camera);
         };
     }
@@ -1298,8 +1779,9 @@
     if (runtime.network.peer) runtime.network.peer.destroy();
     if (window.__SK_OTA_INTERVAL__) { clearInterval(window.__SK_OTA_INTERVAL__); delete window.__SK_OTA_INTERVAL__; }
     
-    // Clear out remote skeletons
+    // Restore Wumpus and clear custom model
     const g = resolveGame();
+    try { state.customModelEnabled = false; modelClearScene(g); } catch(_) {}
     if (g && g.scene) {
         for (let id in runtime.network.skeletons) {
             const sk = runtime.network.skeletons[id];
