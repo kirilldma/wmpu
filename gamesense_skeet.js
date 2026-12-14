@@ -20,6 +20,8 @@
     espEnabled: true, boxEsp: true, skeletonEsp: true, nameEsp: true, flagsEsp: true, healthEsp: false,
     hitmarkers: true, fovCircle: false, watermark: true, indicators: true, crosshair: false,
     thirdPerson: false, camFov: 34,
+    // CS:GO First-Person
+    csgoMode: false, csgoHud: true, csgoViewmodel: true, csgoSounds: true, csgoSens: 10,
     // Custom Model
     customModelEnabled: false, modelPreset: 'Blocky Steve', modelUrl: '',
     modelMode: 'Auto (Bones / Ragdoll)', modelScale: 100, modelOffsetY: 0, modelRotY: 0,
@@ -41,6 +43,20 @@
     customModel: {
       active: false, name: 'Default Wumpus', kind: null, rootGroup: null,
       segments: null, baseScale: 1, bones: null
+    },
+    csgo: {
+      yaw: 0, pitch: 0, weapon: 'ak47', lastWeapon: 'knife',
+      inv: {
+        ak47: { mag: 30, maxMag: 30, reserve: 90, rpm: 600, auto: true },
+        awp: { mag: 10, maxMag: 10, reserve: 30, rpm: 45, auto: false },
+        knife: { mag: 0, maxMag: 0, reserve: 0, rpm: 150, auto: true }
+      },
+      scope: 0, reloadingUntil: 0, nextFireAt: 0, drawUntil: 0, inspectUntil: 0,
+      kickPos: 0, kickRot: 0, bobPhase: 0, moveSpeed: 0, recoilSpread: 0,
+      swayX: 0, swayY: 0, hp: 100, armor: 100, ctScore: 0, tScore: 0,
+      roundEnd: performance.now() + 115000, killfeed: [], tracers: [], targets: [],
+      vmScene: null, vmCamera: null, vmGroup: null, vmModels: {}, vmLoaded: false, vmLoading: false,
+      muzzleLight: null, muzzleOffAt: 0, audioCache: {}, lastStepAt: 0, mouseDownL: false, lastFrameTime: performance.now()
     }
   };
   
@@ -107,11 +123,18 @@
       ],
       'Camera / View': [
         { type: 'checkbox', id: 'thirdPerson', label: '3rd Person (Hold Right Click)' },
-        { type: 'slider', id: 'camFov', label: 'Override FOV', min: 10, max: 150, unit: '°' }
+        { type: 'checkbox', id: 'csgoMode', label: 'CS:GO First-Person (POV + Walk)' },
+        { type: 'checkbox', id: 'csgoHud', label: 'CS:GO Authentic HUD & Radar' },
+        { type: 'checkbox', id: 'csgoViewmodel', label: 'CS:GO 3D Weapons (AK/AWP/Knife)' },
+        { type: 'checkbox', id: 'csgoSounds', label: 'CS:GO Weapon & Step Sounds' },
+        { type: 'slider', id: 'csgoSens', label: 'CS:GO Sensitivity', min: 1, max: 30, unit: '' },
+        { type: 'slider', id: 'camFov', label: 'Override FOV', min: 10, max: 150, unit: '°' },
+        { type: 'button', id: 'btn_csgo_targets', label: 'Spawn 5 CS:GO Target Bots', onclick: "window.__SK_CSGO_TARGETS__()" },
+        { type: 'text', id: 'csgo_help', label: 'Click game to lock mouse | 1/2/3/Q/R/F | RMB Scope' }
       ],
       'Model Changer': [
         { type: 'checkbox', id: 'customModelEnabled', label: 'Replace Wumpus Model' },
-        { type: 'combobox', id: 'modelPreset', label: 'Preset Model', options: ['Blocky Steve', 'Roblox Noob', 'Cyber Dummy', 'Robot (GLB)', 'Soldier (GLB)'] },
+        { type: 'combobox', id: 'modelPreset', label: 'Preset Model', options: ['Blocky Steve', 'Roblox Noob', 'Cyber Dummy', 'CS:GO Phoenix (GLB)', 'Robot (GLB)', 'Soldier (GLB)'] },
         { type: 'button', id: 'btn_model_preset', label: 'Load Selected Preset', onclick: "window.__SK_MODEL_PRESET__()" },
         { type: 'input', id: 'modelUrl', label: 'Model URL (.glb / .gltf / .obj / .fbx)', placeholder: 'https://.../model.glb' },
         { type: 'button', id: 'btn_model_url', label: 'Load from URL', onclick: "window.__SK_MODEL_URL__()" },
@@ -184,7 +207,7 @@
     }
   };
 
-  const keys = { w: false, a: false, s: false, d: false, space: false };
+  const keys = { w: false, a: false, s: false, d: false, space: false, shift: false, control: false, c: false };
   window.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
     const k = e.code === 'Space' ? 'space' : e.key.toLowerCase();
@@ -427,7 +450,14 @@
   // LOADING SPLASH SCREEN
   // -------------------------------------------------------------------------
   const CHANGELOG = [
-      { ver: 'v1.5', tag: 'LATEST', date: '2026-12-14', items: [
+      { ver: 'v1.6', tag: 'LATEST', date: '2026-12-14', items: [
+          '+ CS:GO First-Person POV from Wumpus head with upright WASD walk & crouch',
+          '+ Real 3D CS:GO Weapons (AK-47, AWP with 2x scope, Knife) & .ogg sounds',
+          '+ Authentic CS:GO HUD: Radar, Score/Timer, Killfeed, HP/Armor & Ammo',
+          '+ Spawnable CS:GO Target Bots with headshot detection & killfeed',
+          '+ Added CS:GO Phoenix (GLB) preset to Model Changer'
+      ]},
+      { ver: 'v1.5', date: '2026-12-14', items: [
           '+ Custom Model Loader: Replace Wumpus with .glb/.gltf/.obj/.fbx or presets',
           '+ Local file upload & direct URL loading (with Draco support)',
           '+ Auto humanoid bone retargeting + Rigid torso/pelvis modes',
@@ -648,6 +678,19 @@
             modelApplyVisibility(resolveGame());
         }
     }
+    if (id === 'csgoMode') {
+        const g = resolveGame();
+        if (val) {
+            if (state.thirdPerson) window.__SK_VAL__('thirdPerson', false, true);
+            csgoEnsureAssets(g);
+            window.__SK_LOG__({ r: 151, g: 182, b: 33 }, '[CS:GO] POV enabled! Click game to lock mouse (1/2/3/Q/R/F)');
+        } else {
+            runtime.csgo.scope = 0;
+            runtime.csgo.mouseDownL = false;
+            if (document.pointerLockElement) { try { document.exitPointerLock(); } catch(_) {} }
+            modelApplyVisibility(g);
+        }
+    }
     if(runtime.luaCallbacks[id]) { try { runtime.luaCallbacks[id](val); } catch(e){ console.error(e); } }
   };
 
@@ -751,6 +794,7 @@
 
   // ---- Custom Model Loader (replaces Wumpus visual model) ----
   const MODEL_PRESET_URLS = {
+      'CS:GO Phoenix (GLB)': 'https://cdn.jsdelivr.net/gh/StarKnightt/counter-strike-in-browser@main/public/models/bot_wrap.glb',
       'Robot (GLB)': 'https://raw.githubusercontent.com/mrdoob/three.js/r169/examples/models/gltf/RobotExpressive/RobotExpressive.glb',
       'Soldier (GLB)': 'https://raw.githubusercontent.com/mrdoob/three.js/r169/examples/models/gltf/Soldier.glb'
   };
@@ -780,7 +824,7 @@
           if (g.wumpus.root) g.wumpus.root.visible = !showCustom;
           if (g.wumpus.segments) {
               for (const s in g.wumpus.segments) {
-                  g.wumpus.segments[s].visible = !showCustom;
+                  g.wumpus.segments[s].visible = !showCustom && !(state.csgoMode && s === 'head');
               }
           }
       }
@@ -1080,7 +1124,7 @@
               const b = bodies[seg];
               const mSeg = cm.segments[seg];
               if (!b || !mSeg) continue;
-              mSeg.visible = b.isEnabled();
+              mSeg.visible = b.isEnabled() && !(state.csgoMode && seg === 'head');
               const t = b.translation();
               const r = b.rotation();
               v.set((t.x - tp.x) * userScale, (t.y - tp.y) * userScale, (t.z - tp.z) * userScale).applyQuaternion(yawQ);
@@ -1174,6 +1218,808 @@
       document.body.appendChild(inp);
       inp.click();
   };
+
+
+  // ---- CS:GO First-Person, 3D Weapons, Audio & Authentic HUD ----
+  if (!document.getElementById('sk-csgo-font')) {
+      const fLink = document.createElement('link');
+      fLink.id = 'sk-csgo-font';
+      fLink.rel = 'stylesheet';
+      fLink.href = 'https://fonts.googleapis.com/css2?family=Rajdhani:wght@600;700&display=swap';
+      document.head.appendChild(fLink);
+  }
+
+  const CSGO_BASE = 'https://cdn.jsdelivr.net/gh/StarKnightt/counter-strike-in-browser@main/public/';
+  const CSGO_WEAPONS = {
+      ak47: {
+          name: 'AK-47', slot: 1, url: CSGO_BASE + 'models/ak47.glb',
+          pos: [0.29, -0.14, -0.36], rot: [0.02, 0.02, 0.03], scale: 1.0,
+          rpm: 600, damage: 36, hsMult: 4.0, impulse: 16, reloadMs: 1800, drawMs: 650,
+          fireSnd: 'ak47_fire', reloadSnd: 'ak47_reload_1'
+      },
+      awp: {
+          name: 'AWP', slot: 2, url: CSGO_BASE + 'models/awp.glb',
+          pos: [0.26, -0.165, -0.42], rot: [0.03, 0.10, 0.03], scale: 1.0,
+          rpm: 46, damage: 115, hsMult: 4.0, impulse: 38, reloadMs: 2400, drawMs: 800,
+          fireSnd: 'awp_fire', reloadSnd: 'ak47_reload_1'
+      },
+      knife: {
+          name: 'KNIFE', slot: 3, url: CSGO_BASE + 'models/knife.glb',
+          pos: [0.20, -0.14, -0.35], rot: [1.112, 0.582, 0.999], scale: 1.0,
+          rpm: 150, damage: 45, hsMult: 2.0, impulse: 14, reloadMs: 0, drawMs: 450,
+          fireSnd: 'knife_swing', reloadSnd: null
+      }
+  };
+  const CSGO_SOUNDS = {
+      ak47_fire: CSGO_BASE + 'audio/ak47_fire.ogg',
+      ak47_reload_1: CSGO_BASE + 'audio/ak47_reload_1.ogg',
+      awp_fire: CSGO_BASE + 'audio/awp_fire.ogg',
+      knife_swing: CSGO_BASE + 'audio/knife_swing.ogg',
+      knife_flesh_1: CSGO_BASE + 'audio/knife_flesh_1.ogg',
+      knife_wall: CSGO_BASE + 'audio/knife_wall.ogg',
+      headshot: CSGO_BASE + 'audio/headshot.ogg',
+      impact_flesh_1: CSGO_BASE + 'audio/impact_flesh_1.ogg',
+      impact_concrete_1: CSGO_BASE + 'audio/impact_concrete_1.ogg',
+      step_concrete_1: CSGO_BASE + 'audio/step_concrete_1.ogg',
+      step_concrete_2: CSGO_BASE + 'audio/step_concrete_2.ogg',
+      step_concrete_3: CSGO_BASE + 'audio/step_concrete_3.ogg'
+  };
+
+  function csgoPlaySound(key, vol = 0.5) {
+      if (!state.csgoSounds || !CSGO_SOUNDS[key]) return;
+      try {
+          let base = runtime.csgo.audioCache[key];
+          if (!base) {
+              base = new Audio(CSGO_SOUNDS[key]);
+              base.preload = 'auto';
+              runtime.csgo.audioCache[key] = base;
+          }
+          const inst = base.cloneNode();
+          inst.volume = Math.max(0, Math.min(1, vol));
+          inst.play().catch(() => {});
+      } catch (_) {}
+  }
+
+  function csgoBuildFallbackWeapon(T, id) {
+      const grp = new T.Group();
+      const dark = new T.MeshStandardMaterial({ color: 0x24262b, roughness: 0.45, metalness: 0.5 });
+      const wood = new T.MeshStandardMaterial({ color: 0x7a4b2a, roughness: 0.7 });
+      const steel = new T.MeshStandardMaterial({ color: 0x8e95a3, roughness: 0.3, metalness: 0.7 });
+      if (id === 'knife') {
+          const handle = new T.Mesh(new T.BoxGeometry(0.03, 0.14, 0.03), dark);
+          const blade = new T.Mesh(new T.BoxGeometry(0.012, 0.22, 0.045), steel);
+          blade.position.set(0, 0.17, -0.01);
+          grp.add(handle, blade);
+      } else if (id === 'awp') {
+          const green = new T.MeshStandardMaterial({ color: 0x3b4d2b, roughness: 0.6 });
+          const body = new T.Mesh(new T.BoxGeometry(0.055, 0.09, 0.65), green);
+          const barrel = new T.Mesh(new T.CylinderGeometry(0.015, 0.015, 0.55, 10), dark);
+          barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.02, -0.55);
+          const scope = new T.Mesh(new T.CylinderGeometry(0.024, 0.024, 0.26, 12), dark);
+          scope.rotation.x = Math.PI / 2; scope.position.set(0, 0.08, -0.1);
+          grp.add(body, barrel, scope);
+      } else {
+          const body = new T.Mesh(new T.BoxGeometry(0.05, 0.085, 0.48), dark);
+          const barrel = new T.Mesh(new T.CylinderGeometry(0.013, 0.013, 0.35, 10), dark);
+          barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.02, -0.4);
+          const handguard = new T.Mesh(new T.BoxGeometry(0.048, 0.06, 0.22), wood);
+          handguard.position.set(0, -0.005, -0.22);
+          const mag = new T.Mesh(new T.BoxGeometry(0.036, 0.16, 0.06), wood);
+          mag.position.set(0, -0.11, -0.08); mag.rotation.x = 0.25;
+          grp.add(body, barrel, handguard, mag);
+      }
+      return grp;
+  }
+
+  async function csgoEnsureAssets(g) {
+      const cs = runtime.csgo;
+      if (!g || !g.THREE) return;
+      const T = g.THREE;
+
+      // Preload core sounds
+      Object.keys(CSGO_SOUNDS).forEach(k => {
+          if (!cs.audioCache[k]) {
+              const a = new Audio(CSGO_SOUNDS[k]);
+              a.preload = 'auto';
+              cs.audioCache[k] = a;
+          }
+      });
+
+      if (!cs.vmScene) {
+          cs.vmScene = new T.Scene();
+          cs.vmScene.add(new T.AmbientLight(0xffffff, 1.35));
+          const dl1 = new T.DirectionalLight(0xffffff, 1.85); dl1.position.set(2, 4, 3); cs.vmScene.add(dl1);
+          const dl2 = new T.DirectionalLight(0xd8e4ff, 0.55); dl2.position.set(-3, 1, 2); cs.vmScene.add(dl2);
+          cs.muzzleLight = new T.PointLight(0xffaa33, 0, 3.5);
+          cs.muzzleLight.position.set(0.25, -0.08, -0.75);
+          cs.vmScene.add(cs.muzzleLight);
+          cs.vmCamera = new T.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.01, 10);
+          cs.vmGroup = new T.Group();
+          cs.vmScene.add(cs.vmGroup);
+      }
+
+      if (cs.vmLoaded || cs.vmLoading) return;
+      cs.vmLoading = true;
+
+      // Instant fallback silhouettes while GLBs fetch
+      for (const id of Object.keys(CSGO_WEAPONS)) {
+          if (!cs.vmModels[id]) {
+              const fb = csgoBuildFallbackWeapon(T, id);
+              const def = CSGO_WEAPONS[id];
+              fb.position.set(...def.pos);
+              fb.rotation.set(...def.rot);
+              fb.visible = (cs.weapon === id);
+              cs.vmGroup.add(fb);
+              cs.vmModels[id] = fb;
+          }
+      }
+
+      try {
+          const [{ GLTFLoader }, { DRACOLoader }] = await Promise.all([
+              import('three/addons/loaders/GLTFLoader.js'),
+              import('three/addons/loaders/DRACOLoader.js')
+          ]);
+          const loader = new GLTFLoader();
+          const draco = new DRACOLoader();
+          draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+          loader.setDRACOLoader(draco);
+
+          await Promise.all(Object.entries(CSGO_WEAPONS).map(async ([id, def]) => {
+              try {
+                  const gltf = await loader.loadAsync(def.url);
+                  const model = gltf.scene || gltf.scenes?.[0];
+                  if (!model) return;
+                  model.traverse(o => {
+                      if (o.isMesh) {
+                          o.frustumCulled = false;
+                          if (o.material?.isMeshStandardMaterial && o.material.metalness > 0.85 && !o.material.envMap) {
+                              o.material.metalness = 0.45;
+                          }
+                      }
+                  });
+                  model.position.set(...def.pos);
+                  model.rotation.set(...def.rot);
+                  model.scale.setScalar(def.scale);
+                  model.visible = (cs.weapon === id);
+                  if (cs.vmModels[id]) {
+                      cs.vmGroup.remove(cs.vmModels[id]);
+                      modelDisposeObject(cs.vmModels[id]);
+                  }
+                  cs.vmGroup.add(model);
+                  cs.vmModels[id] = model;
+              } catch (e) {
+                  console.warn('[CS:GO] Viewmodel fallback kept for', id, e);
+              }
+          }));
+          cs.vmLoaded = true;
+      } catch (e) {
+          console.warn('[CS:GO] GLTFLoader failed, using fallback viewmodels', e);
+      } finally {
+          cs.vmLoading = false;
+      }
+  }
+
+  function csgoSwitchWeapon(id) {
+      const cs = runtime.csgo;
+      if (!CSGO_WEAPONS[id] || cs.weapon === id) return;
+      cs.lastWeapon = cs.weapon;
+      cs.weapon = id;
+      cs.scope = 0;
+      cs.reloadingUntil = 0;
+      cs.inspectUntil = 0;
+      cs.drawUntil = performance.now() + CSGO_WEAPONS[id].drawMs;
+      for (const k in cs.vmModels) {
+          if (cs.vmModels[k]) cs.vmModels[k].visible = (k === id);
+      }
+  }
+
+  function csgoReload() {
+      const cs = runtime.csgo;
+      const def = CSGO_WEAPONS[cs.weapon];
+      const inv = cs.inv[cs.weapon];
+      if (!def || !inv || !def.reloadMs) return;
+      const now = performance.now();
+      if (cs.reloadingUntil > now || inv.mag >= inv.maxMag || inv.reserve <= 0) return;
+      cs.scope = 0;
+      cs.reloadingUntil = now + def.reloadMs;
+      if (def.reloadSnd) csgoPlaySound(def.reloadSnd, 0.55);
+      setTimeout(() => {
+          if (cs.reloadingUntil <= 0 || cs.weapon !== Object.keys(CSGO_WEAPONS).find(k => CSGO_WEAPONS[k] === def)) return;
+          const need = inv.maxMag - inv.mag;
+          const take = Math.min(need, inv.reserve);
+          inv.mag += take;
+          inv.reserve -= take;
+          cs.reloadingUntil = 0;
+      }, def.reloadMs);
+  }
+
+  function csgoAddKillfeed(killer, victim, weapon, headshot, local = true) {
+      const cs = runtime.csgo;
+      cs.killfeed.unshift({ killer, victim, weapon, headshot, local, time: performance.now() });
+      if (cs.killfeed.length > 6) cs.killfeed.pop();
+  }
+
+  function csgoSpawnTracer(g, start, end) {
+      const T = g.THREE;
+      const geo = new T.BufferGeometry().setFromPoints([start, end]);
+      const mat = new T.LineBasicMaterial({ color: 0xffdc7a, transparent: true, opacity: 0.85 });
+      const line = new T.Line(geo, mat);
+      g.scene.add(line);
+      runtime.csgo.tracers.push({ line, mat, geo, dieAt: performance.now() + 90 });
+  }
+
+  window.__SK_CSGO_TARGETS__ = () => {
+      const g = resolveGame();
+      if (!g || !g.world || !g.THREE || !g.RAPIER) return;
+      const T = g.THREE;
+      const cs = runtime.csgo;
+      const names = ['BOT_Albert', 'BOT_Boris', 'BOT_Vitaliy', 'BOT_Gabe', 'BOT_Oleg'];
+      for (let i = 0; i < 5; i++) {
+          const x = (Math.random() - 0.5) * 5.6;
+          const z = (Math.random() - 0.5) * 5.8;
+          const y = 1.2 + i * 0.25;
+          const bodyDesc = g.RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setLinearDamping(0.4).setAngularDamping(0.8);
+          const body = g.world.createRigidBody(bodyDesc);
+          const colDesc = g.RAPIER.ColliderDesc.cuboid(0.28, 0.72, 0.22).setMass(1.5).setRestitution(0.2);
+          g.world.createCollider(colDesc, body);
+
+          const grp = new T.Group();
+          const torso = new T.Mesh(new T.BoxGeometry(0.54, 0.96, 0.42), new T.MeshStandardMaterial({ color: 0xd96b27, roughness: 0.6 }));
+          torso.position.set(0, -0.18, 0);
+          const head = new T.Mesh(new T.SphereGeometry(0.24, 14, 14), new T.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.55 }));
+          head.position.set(0, 0.50, 0);
+          const bandana = new T.Mesh(new T.BoxGeometry(0.49, 0.14, 0.49), new T.MeshStandardMaterial({ color: 0x1c1c1c }));
+          bandana.position.set(0, 0.48, 0);
+          grp.add(torso, head, bandana);
+          g.scene.add(grp);
+
+          cs.targets.push({ body, mesh: grp, hp: 100, name: names[i % names.length] + '_' + Math.floor(Math.random() * 90 + 10) });
+      }
+      window.__SK_LOG__({ r: 151, g: 182, b: 33 }, '[CS:GO] Spawned 5 Target Bots!');
+  };
+
+  function csgoFire(g, isSecondary = false) {
+      const cs = runtime.csgo;
+      if (!g || !g.camera || !g.physics) return;
+      const now = performance.now();
+      if (cs.drawUntil > now || cs.reloadingUntil > now || cs.nextFireAt > now) return;
+
+      const wId = cs.weapon;
+      const def = CSGO_WEAPONS[wId];
+      const inv = cs.inv[wId];
+
+      if (wId === 'awp' && isSecondary) {
+          cs.scope = (cs.scope + 1) % 3;
+          csgoPlaySound('knife_swing', 0.2);
+          return;
+      }
+      if (wId === 'ak47' && isSecondary) return;
+
+      if (wId !== 'knife') {
+          if (inv.mag <= 0) {
+              csgoReload();
+              return;
+          }
+          inv.mag--;
+      }
+
+      const intervalMs = wId === 'knife' && isSecondary ? 780 : (60000 / def.rpm);
+      cs.nextFireAt = now + intervalMs;
+      if (wId === 'awp') cs.scope = 0;
+
+      // Kick & recoil
+      cs.kickPos = wId === 'awp' ? 0.08 : wId === 'knife' ? -0.14 : 0.035;
+      cs.kickRot = wId === 'awp' ? 0.14 : wId === 'knife' ? 0.25 : 0.045;
+      cs.recoilSpread = Math.min(28, cs.recoilSpread + (wId === 'awp' ? 22 : wId === 'ak47' ? 6 : 0));
+      if (wId !== 'knife') {
+          cs.pitch = Math.min(1.5, cs.pitch + (wId === 'awp' ? 0.065 : 0.018));
+          cs.yaw += (Math.random() - 0.5) * (wId === 'ak47' ? 0.012 : 0.004);
+          cs.muzzleOffAt = now + 45;
+          if (cs.muzzleLight) cs.muzzleLight.intensity = 4.5;
+      }
+
+      if (def.fireSnd) csgoPlaySound(def.fireSnd, wId === 'awp' ? 0.65 : 0.48);
+
+      const T = g.THREE;
+      const origin = g.camera.position.clone();
+      const dir = new T.Vector3();
+      g.camera.getWorldDirection(dir);
+      // Slight movement inaccuracy
+      if (wId !== 'knife' && !(wId === 'awp' && cs.scope > 0)) {
+          const err = Math.min(0.06, cs.moveSpeed * 0.005 + (cs.recoilSpread * 0.0007));
+          dir.x += (Math.random() - 0.5) * err;
+          dir.y += (Math.random() - 0.5) * err;
+          dir.z += (Math.random() - 0.5) * err;
+          dir.normalize();
+      }
+
+      const maxDist = wId === 'knife' ? 2.8 : 90;
+      const hit = g.physics.raycast(origin, dir, maxDist, (tag) => !tag || tag.kind !== 'seg');
+
+      if (wId !== 'knife') {
+          const endPt = hit ? new T.Vector3(hit.point.x, hit.point.y, hit.point.z) : origin.clone().addScaledVector(dir, 30);
+          const startPt = origin.clone().addScaledVector(dir, 0.45);
+          startPt.y -= 0.08;
+          csgoSpawnTracer(g, startPt, endPt);
+      }
+
+      if (!hit) return;
+
+      const body = hit.collider?.parent();
+      const hitPt = hit.point;
+      const sPt = projectWorldToScreen(hitPt, g.camera, g);
+
+      // Check spawned CS:GO targets
+      let hitTarget = null;
+      if (body) {
+          hitTarget = cs.targets.find(tg => tg.body.handle === body.handle);
+      }
+      // Check remote multiplayer players
+      let hitRemoteId = null;
+      if (!hitTarget && body) {
+          for (const rid in runtime.network.skeletons) {
+              const sk = runtime.network.skeletons[rid];
+              if (sk?.bodies && Object.values(sk.bodies).some(rb => rb.handle === body.handle)) {
+                  hitRemoteId = rid;
+                  break;
+              }
+          }
+      }
+
+      if (hitTarget) {
+          const tPos = hitTarget.body.translation();
+          const isHS = hitPt.y > tPos.y + 0.28;
+          const mult = isHS ? def.hsMult : 1;
+          const dmg = Math.round(def.damage * mult * (wId === 'knife' && isSecondary ? 1.8 : 1));
+          hitTarget.hp -= dmg;
+          hitTarget.body.applyImpulse({ x: dir.x * def.impulse, y: dir.y * def.impulse + 3, z: dir.z * def.impulse }, true);
+          hitTarget.body.wakeUp();
+          if (sPt && state.hitmarkers) runtime.hitlogs.push({ x: sPt.x, y: sPt.y, dmg, life: 40, alpha: 1.0 });
+          csgoPlaySound(isHS ? 'headshot' : (wId === 'knife' ? 'knife_flesh_1' : 'impact_flesh_1'), 0.65);
+
+          if (hitTarget.hp <= 0) {
+              cs.ctScore++;
+              if (g.coins) g.coins.add(300, hitPt);
+              csgoAddKillfeed(state.mpNickname, hitTarget.name, wId, isHS, true);
+              // Respawn target elsewhere
+              hitTarget.hp = 100;
+              hitTarget.body.setTranslation({ x: (Math.random() - 0.5) * 5.4, y: 1.8, z: (Math.random() - 0.5) * 5.6 }, true);
+              hitTarget.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+          }
+      } else if (hitRemoteId) {
+          const rp = runtime.network.remotePlayers[hitRemoteId];
+          const vName = rp?.nick || hitRemoteId.slice(0, 8);
+          const isHS = hitPt.y > (rp?.lastHeadY || 1.4) - 0.2;
+          const dmg = Math.round(def.damage * (isHS ? def.hsMult : 1));
+          if (sPt && state.hitmarkers) runtime.hitlogs.push({ x: sPt.x, y: sPt.y, dmg, life: 40, alpha: 1.0 });
+          csgoPlaySound(isHS ? 'headshot' : (wId === 'knife' ? 'knife_flesh_1' : 'impact_flesh_1'), 0.65);
+          if (dmg >= 100 || isHS) {
+              cs.ctScore++;
+              csgoAddKillfeed(state.mpNickname, vName, wId, isHS, true);
+          }
+      } else if (body && hit.tag?.kind !== 'world') {
+          const f = def.impulse * (wId === 'knife' && isSecondary ? 1.8 : 1);
+          body.applyImpulse({ x: dir.x * f, y: dir.y * f + 2.5, z: dir.z * f }, true);
+          body.wakeUp();
+          if (sPt && state.hitmarkers) runtime.hitlogs.push({ x: sPt.x, y: sPt.y, dmg: def.damage, life: 35, alpha: 1.0 });
+          csgoPlaySound(wId === 'knife' ? 'knife_wall' : 'impact_concrete_1', 0.5);
+      } else {
+          csgoPlaySound(wId === 'knife' ? 'knife_wall' : 'impact_concrete_1', 0.42);
+      }
+  }
+
+  function csgoUpdateStep(g, now) {
+      const cs = runtime.csgo;
+      const dt = Math.min(0.05, Math.max(0.001, (now - cs.lastFrameTime) / 1000));
+      cs.lastFrameTime = now;
+
+      // Sync target bot meshes
+      for (const tg of cs.targets) {
+          const p = tg.body.translation();
+          const q = tg.body.rotation();
+          tg.mesh.position.set(p.x, p.y, p.z);
+          tg.mesh.quaternion.set(q.x, q.y, q.z, q.w);
+      }
+
+      // Fade bullet tracers & muzzle light
+      for (let i = cs.tracers.length - 1; i >= 0; i--) {
+          const tr = cs.tracers[i];
+          if (now >= tr.dieAt) {
+              g.scene.remove(tr.line);
+              tr.geo.dispose(); tr.mat.dispose();
+              cs.tracers.splice(i, 1);
+          } else {
+              tr.mat.opacity = Math.max(0, (tr.dieAt - now) / 90);
+          }
+      }
+      if (cs.muzzleLight && now > cs.muzzleOffAt) cs.muzzleLight.intensity = 0;
+
+      // Decay weapon recoil & sway
+      cs.recoilSpread = Math.max(0, cs.recoilSpread - dt * 36);
+      cs.kickPos += (0 - cs.kickPos) * Math.min(1, dt * 18);
+      cs.kickRot += (0 - cs.kickRot) * Math.min(1, dt * 16);
+      cs.swayX += (0 - cs.swayX) * Math.min(1, dt * 12);
+      cs.swayY += (0 - cs.swayY) * Math.min(1, dt * 12);
+
+      // Update round timer
+      if (now > cs.roundEnd) cs.roundEnd = now + 115000;
+
+      if (!state.csgoMode || !g?.ragdoll?.bodies) return;
+
+      // Auto-fire AK-47 / Knife when holding LMB
+      if (cs.mouseDownL && document.pointerLockElement === g.canvas && CSGO_WEAPONS[cs.weapon]?.rpm >= 140) {
+          csgoFire(g, false);
+      }
+
+      const r = g.ragdoll;
+      const bodies = r.bodies;
+      const T = g.THREE;
+      if (!bodies.torso || !bodies.pelvis || !bodies.torso.isEnabled()) return;
+
+      // Keep Wumpus upright & facing cs.yaw while walking in CS:GO POV
+      if (!state.antiAimEnabled && !state.freezeWumpus && !state.noclipEnabled) {
+          r.limp = false; r.standing = true;
+          const faceQ = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), cs.yaw + Math.PI);
+          bodies.pelvis.setRotation({ x: faceQ.x, y: faceQ.y, z: faceQ.z, w: faceQ.w }, true);
+          bodies.torso.setRotation({ x: faceQ.x, y: faceQ.y, z: faceQ.z, w: faceQ.w }, true);
+          bodies.pelvis.setAngvel({ x: 0, y: 0, z: 0 }, true);
+          bodies.torso.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      }
+
+      const fwd = new T.Vector3(-Math.sin(cs.yaw), 0, -Math.cos(cs.yaw));
+      const right = new T.Vector3(Math.cos(cs.yaw), 0, -Math.sin(cs.yaw));
+      const move = new T.Vector3(0, 0, 0);
+      if (keys.w) move.add(fwd);
+      if (keys.s) move.sub(fwd);
+      if (keys.a) move.sub(right);
+      if (keys.d) move.add(right);
+
+      const crouching = keys.control || keys.c;
+      const shiftWalk = keys.shift;
+      const wMult = cs.weapon === 'knife' ? 1.15 : cs.weapon === 'awp' ? (cs.scope ? 0.55 : 0.88) : 1.0;
+      const speedScale = (Number(state.walkSpeed) || 60) / 60;
+      const speed = 4.2 * wMult * speedScale * (crouching || shiftWalk ? 0.52 : 1.0);
+
+      if (!state.noclipEnabled) {
+          bodies.torso.setGravityScale(1, true);
+          bodies.pelvis.setGravityScale(1, true);
+          if (move.lengthSq() > 0) {
+              move.normalize().multiplyScalar(speed);
+              bodies.pelvis.setLinvel({ x: move.x, y: bodies.pelvis.linvel().y, z: move.z }, true);
+              bodies.torso.setLinvel({ x: move.x, y: bodies.torso.linvel().y, z: move.z }, true);
+              cs.moveSpeed = move.length();
+              cs.bobPhase += dt * (crouching || shiftWalk ? 7 : 11.5);
+
+              // CS:GO concrete footsteps
+              const pPos = bodies.pelvis.translation();
+              if (!crouching && !shiftWalk && pPos.y < 1.05 && now - cs.lastStepAt > 340) {
+                  cs.lastStepAt = now;
+                  const sIdx = 1 + Math.floor(Math.random() * 3);
+                  csgoPlaySound('step_concrete_' + sIdx, 0.25);
+              }
+          } else {
+              const pv = bodies.pelvis.linvel();
+              const tv = bodies.torso.linvel();
+              bodies.pelvis.setLinvel({ x: pv.x * 0.72, y: pv.y, z: pv.z * 0.72 }, true);
+              bodies.torso.setLinvel({ x: tv.x * 0.72, y: tv.y, z: tv.z * 0.72 }, true);
+              cs.moveSpeed = 0;
+          }
+
+          if (keys.space) {
+              const pv = bodies.pelvis.linvel();
+              const pt = bodies.pelvis.translation();
+              if (Math.abs(pv.y) < 1.2 && pt.y < 1.25) {
+                  const jv = (Number(state.jumpForce) || 45) * 0.135;
+                  bodies.pelvis.setLinvel({ x: pv.x, y: jv, z: pv.z }, true);
+                  bodies.torso.setLinvel({ x: bodies.torso.linvel().x, y: jv, z: bodies.torso.linvel().z }, true);
+              }
+              keys.space = false;
+          }
+      }
+
+      // Sync fake HP display with Wumpus limb/limp state
+      let severed = 0;
+      for (const j of ['neck', 'waist', 'shoulderL', 'shoulderR', 'elbowL', 'elbowR', 'hipL', 'hipR']) {
+          if (r.isSevered(j)) severed++;
+      }
+      cs.hp = Math.max(1, 100 - severed * 12);
+  }
+
+  function csgoRenderViewmodel(renderer, mainCamera) {
+      const cs = runtime.csgo;
+      if (!state.csgoMode || !state.csgoViewmodel || !cs.vmScene || !cs.vmCamera || !cs.vmGroup) return;
+      if (cs.weapon === 'awp' && cs.scope > 0) return;
+
+      const now = performance.now();
+      cs.vmCamera.aspect = mainCamera.aspect;
+      cs.vmCamera.updateProjectionMatrix();
+
+      const bobX = Math.cos(cs.bobPhase * 0.5) * 0.008 * Math.min(1, cs.moveSpeed / 4);
+      const bobY = Math.abs(Math.sin(cs.bobPhase)) * -0.012 * Math.min(1, cs.moveSpeed / 4);
+
+      let drawY = 0, reloadRot = 0, inspectRotY = 0, inspectRotZ = 0;
+      if (cs.drawUntil > now) {
+          const def = CSGO_WEAPONS[cs.weapon];
+          const p = (cs.drawUntil - now) / def.drawMs;
+          drawY = -0.24 * p * p;
+      }
+      if (cs.reloadingUntil > now) {
+          const def = CSGO_WEAPONS[cs.weapon];
+          const t = 1 - (cs.reloadingUntil - now) / def.reloadMs;
+          reloadRot = -Math.sin(t * Math.PI) * 0.55;
+          drawY -= Math.sin(t * Math.PI) * 0.06;
+      }
+      if (cs.inspectUntil > now) {
+          const t = 1 - (cs.inspectUntil - now) / 1800;
+          inspectRotY = Math.sin(t * Math.PI) * 0.48;
+          inspectRotZ = Math.sin(t * Math.PI * 2) * 0.14;
+      }
+
+      cs.vmGroup.position.set(bobX + cs.swayX, bobY + drawY + cs.swayY, cs.kickPos);
+      cs.vmGroup.rotation.set(cs.kickRot + reloadRot, inspectRotY, inspectRotZ);
+
+      const prevAuto = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.clearDepth();
+      window.__SK_ORIG_RENDER__.call(renderer, cs.vmScene, cs.vmCamera);
+      renderer.autoClear = prevAuto;
+  }
+
+  function csgoDrawWeaponIcon(c, wId, x, y, scale = 1) {
+      c.save();
+      c.translate(x, y);
+      c.scale(scale, scale);
+      c.fillStyle = '#ffffff';
+      c.strokeStyle = '#ffffff';
+      if (wId === 'ak47') {
+          // AK-47 silhouette
+          c.beginPath();
+          c.moveTo(-22, 2); c.lineTo(-12, -2); c.lineTo(14, -2); c.lineTo(14, -4); c.lineTo(18, -4); c.lineTo(18, -1);
+          c.lineTo(28, -1); c.lineTo(28, 1); c.lineTo(18, 1); c.lineTo(16, 3); c.lineTo(6, 3);
+          c.lineTo(9, 11); c.lineTo(4, 12); c.lineTo(1, 3); c.lineTo(-5, 3);
+          c.lineTo(-7, 9); c.lineTo(-10, 9); c.lineTo(-9, 3); c.lineTo(-22, 6);
+          c.closePath(); c.fill();
+      } else if (wId === 'awp') {
+          // AWP silhouette with scope
+          c.fillRect(-10, -7, 16, 3);
+          c.fillRect(-5, -4, 2, 2); c.fillRect(1, -4, 2, 2);
+          c.beginPath();
+          c.moveTo(-26, 3); c.lineTo(-14, -2); c.lineTo(10, -2); c.lineTo(30, -1); c.lineTo(30, 1);
+          c.lineTo(10, 1); c.lineTo(6, 4); c.lineTo(-6, 4); c.lineTo(-9, 9); c.lineTo(-12, 9);
+          c.lineTo(-12, 4); c.lineTo(-26, 6);
+          c.closePath(); c.fill();
+      } else {
+          // Knife silhouette
+          c.beginPath();
+          c.moveTo(-14, 3); c.lineTo(-4, 0); c.lineTo(-3, -3); c.lineTo(-1, -3); c.lineTo(-1, -1);
+          c.lineTo(15, -3); c.lineTo(19, 0); c.lineTo(13, 3); c.lineTo(-2, 3); c.lineTo(-14, 5);
+          c.closePath(); c.fill();
+      }
+      c.restore();
+  }
+
+  function csgoDrawHud(g) {
+      if (!state.csgoMode || !state.csgoHud) return;
+      const cs = runtime.csgo;
+      const W = window.innerWidth, H = window.innerHeight;
+      const FONT = "'Rajdhani', 'Arial Narrow', 'Bahnschrift', sans-serif";
+      const now = performance.now();
+
+      // 1. AWP Sniper Scope Overlay
+      if (cs.weapon === 'awp' && cs.scope > 0) {
+          const rad = Math.min(W, H) * 0.44;
+          ctx.save();
+          ctx.fillStyle = '#000000';
+          ctx.beginPath();
+          ctx.rect(0, 0, W, H);
+          ctx.arc(W / 2, H / 2, rad, 0, Math.PI * 2, true);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+          ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(W / 2 - rad, H / 2); ctx.lineTo(W / 2 + rad, H / 2); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(W / 2, H / 2 - rad); ctx.lineTo(W / 2, H / 2 + rad); ctx.stroke();
+          ctx.lineWidth = 5;
+          ctx.beginPath(); ctx.moveTo(W / 2 - rad, H / 2); ctx.lineTo(W / 2 - rad * 0.42, H / 2); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(W / 2 + rad * 0.42, H / 2); ctx.lineTo(W / 2 + rad, H / 2); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(W / 2, H / 2 + rad * 0.42); ctx.lineTo(W / 2, H / 2 + rad); ctx.stroke();
+          ctx.restore();
+      } else {
+          // 2. Dynamic CS:GO Green Crosshair
+          const gap = 5 + Math.min(24, cs.moveSpeed * 2.1 + cs.recoilSpread * 0.85);
+          const len = 7;
+          const cx = W / 2, cy = H / 2;
+          ctx.save();
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(cx - gap - len - 1, cy - 2, len + 2, 4);
+          ctx.fillRect(cx + gap - 1, cy - 2, len + 2, 4);
+          ctx.fillRect(cx - 2, cy - gap - len - 1, 4, len + 2);
+          ctx.fillRect(cx - 2, cy + gap - 1, 4, len + 2);
+          ctx.fillStyle = '#38ff38';
+          ctx.fillRect(cx - gap - len, cy - 1, len, 2);
+          ctx.fillRect(cx + gap, cy - 1, len, 2);
+          ctx.fillRect(cx - 1, cy - gap - len, 2, len);
+          ctx.fillRect(cx - 1, cy + gap, 2, len);
+          ctx.restore();
+      }
+
+      // 3. Top-Left CS:GO Radar
+      const rx = 20, ry = 20, rSize = 148, rCx = rx + rSize / 2, rCy = ry + rSize / 2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(rCx, rCy, rSize / 2, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(14, 18, 24, 0.72)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+      ctx.stroke();
+      ctx.clip();
+
+      const pBody = g?.ragdoll?.bodies?.pelvis;
+      const pPos = pBody ? pBody.translation() : { x: 0, z: 0 };
+      const scale = 13; // world meters -> px
+
+      ctx.save();
+      ctx.translate(rCx, rCy);
+      ctx.rotate(cs.yaw);
+
+      // Room walls on radar (-3.8..3.8, -3.9..4.4)
+      ctx.fillStyle = 'rgba(55, 68, 86, 0.65)';
+      ctx.strokeStyle = 'rgba(180, 200, 220, 0.45)';
+      ctx.lineWidth = 1.5;
+      const wx1 = (-3.8 - pPos.x) * scale, wz1 = (-3.9 - pPos.z) * scale;
+      ctx.fillRect(wx1, wz1, 7.6 * scale, 8.3 * scale);
+      ctx.strokeRect(wx1, wz1, 7.6 * scale, 8.3 * scale);
+
+      // Props & targets on radar
+      for (const p of runtime.props) {
+          const pt = p.body.translation();
+          ctx.fillStyle = '#e5a93b';
+          ctx.fillRect((pt.x - pPos.x) * scale - 2, (pt.z - pPos.z) * scale - 2, 4, 4);
+      }
+      for (const tg of cs.targets) {
+          const tt = tg.body.translation();
+          ctx.fillStyle = '#ff3b30';
+          ctx.beginPath(); ctx.arc((tt.x - pPos.x) * scale, (tt.z - pPos.z) * scale, 4, 0, Math.PI * 2); ctx.fill();
+      }
+      for (const id in runtime.network.skeletons) {
+          const tb = runtime.network.skeletons[id]?.bodies?.torso;
+          if (!tb) continue;
+          const rt = tb.translation();
+          ctx.fillStyle = '#ff3b30';
+          ctx.beginPath(); ctx.arc((rt.x - pPos.x) * scale, (rt.z - pPos.z) * scale, 4.5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+
+      // Player view cone & arrow (always pointing up)
+      ctx.fillStyle = 'rgba(130, 195, 255, 0.16)';
+      ctx.beginPath(); ctx.moveTo(rCx, rCy); ctx.arc(rCx, rCy, 65, -Math.PI / 2 - 0.55, -Math.PI / 2 + 0.55); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.moveTo(rCx, rCy - 7); ctx.lineTo(rCx + 5, rCy + 5); ctx.lineTo(rCx, rCy + 2); ctx.lineTo(rCx - 5, rCy + 5); ctx.closePath(); ctx.fill();
+      ctx.restore();
+
+      ctx.font = `bold 11px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.textAlign = 'center';
+      ctx.fillText('DE_PADDED_ROOM', rCx, ry + rSize + 14);
+
+      // 4. Top-Center Match Scoreboard & Timer
+      const leftSec = Math.max(0, Math.floor((cs.roundEnd - now) / 1000));
+      const mm = Math.floor(leftSec / 60), ss = String(leftSec % 60).padStart(2, '0');
+      const sx = W / 2;
+      ctx.fillStyle = 'rgba(12, 14, 18, 0.74)';
+      ctx.fillRect(sx - 74, 14, 148, 40);
+      ctx.fillStyle = 'rgba(93, 121, 174, 0.85)'; // CT
+      ctx.fillRect(sx - 74, 34, 48, 20);
+      ctx.fillStyle = 'rgba(222, 155, 53, 0.85)'; // T
+      ctx.fillRect(sx + 26, 34, 48, 20);
+      ctx.font = `bold 18px ${FONT}`; ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
+      ctx.fillText(`${mm}:${ss}`, sx, 30);
+      ctx.font = `bold 15px ${FONT}`;
+      ctx.fillText(String(cs.ctScore), sx - 50, 49);
+      ctx.fillText(String(cs.tScore), sx + 50, 49);
+      ctx.font = `bold 10px ${FONT}`; ctx.fillStyle = '#b4bcc8';
+      ctx.fillText('ALIVE', sx, 48);
+
+      // 5. Top-Right Killfeed
+      let ky = 44;
+      for (let i = cs.killfeed.length - 1; i >= 0; i--) {
+          if (now - cs.killfeed[i].time > 5500) cs.killfeed.splice(i, 1);
+      }
+      cs.killfeed.forEach(kf => {
+          ctx.font = `bold 13px ${FONT}`;
+          const kw = ctx.measureText(kf.killer).width;
+          const vw = ctx.measureText(kf.victim).width;
+          const iconW = kf.headshot ? 64 : 44;
+          const boxW = kw + vw + iconW + 26;
+          const kx = W - 20 - boxW;
+          ctx.fillStyle = 'rgba(12, 14, 18, 0.82)';
+          ctx.fillRect(kx, ky, boxW, 24);
+          if (kf.local) {
+              ctx.strokeStyle = '#e14138'; ctx.lineWidth = 1.5;
+              ctx.strokeRect(kx, ky, boxW, 24);
+          }
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#5d9cec'; ctx.fillText(kf.killer, kx + 8, ky + 16);
+          csgoDrawWeaponIcon(ctx, kf.weapon, kx + 14 + kw + 18, ky + 12, 0.68);
+          if (kf.headshot) {
+              ctx.strokeStyle = '#ff4444'; ctx.lineWidth = 1.4;
+              const hx = kx + 14 + kw + 46, hy = ky + 12;
+              ctx.beginPath(); ctx.arc(hx, hy, 5, 0, Math.PI * 2); ctx.stroke();
+              ctx.beginPath(); ctx.moveTo(hx - 7, hy); ctx.lineTo(hx + 7, hy); ctx.moveTo(hx, hy - 7); ctx.lineTo(hx, hy + 7); ctx.stroke();
+          }
+          ctx.fillStyle = '#de9b35'; ctx.fillText(kf.victim, kx + boxW - vw - 8, ky + 16);
+          ky += 28;
+      });
+
+      // 6. Bottom-Left Money, Health & Armor
+      const bx = 22, by = H - 72;
+      const money = g?.coins?.balance ?? 16000;
+      ctx.font = `bold 22px ${FONT}`; ctx.fillStyle = '#73e866'; ctx.textAlign = 'left';
+      ctx.fillText('$ ' + money, bx + 4, by - 10);
+
+      const lgL = ctx.createLinearGradient(bx, by, bx + 280, by);
+      lgL.addColorStop(0, 'rgba(10, 12, 16, 0.72)'); lgL.addColorStop(1, 'rgba(10, 12, 16, 0.05)');
+      ctx.fillStyle = lgL; ctx.fillRect(bx, by, 280, 48);
+
+      // Cross icon + HP
+      ctx.fillStyle = cs.hp <= 25 ? '#ff4444' : '#ffffff';
+      ctx.fillRect(bx + 14, by + 19, 14, 4); ctx.fillRect(bx + 19, by + 14, 4, 14);
+      ctx.font = `bold 34px ${FONT}`;
+      ctx.fillText(String(cs.hp), bx + 36, by + 33);
+      ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(bx + 36, by + 38, 72, 4);
+      ctx.fillStyle = cs.hp <= 25 ? '#ff4444' : '#ffffff'; ctx.fillRect(bx + 36, by + 38, 72 * (cs.hp / 100), 4);
+
+      // Shield icon + Armor
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(bx + 132, by + 14); ctx.lineTo(bx + 144, by + 14); ctx.lineTo(bx + 144, by + 23);
+      ctx.lineTo(bx + 138, by + 30); ctx.lineTo(bx + 132, by + 23); ctx.closePath(); ctx.stroke();
+      ctx.font = `bold 34px ${FONT}`; ctx.fillStyle = '#ffffff';
+      ctx.fillText(String(cs.armor), bx + 152, by + 33);
+
+      // 7. Bottom-Right Ammo & Weapon Slots
+      const wDef = CSGO_WEAPONS[cs.weapon];
+      const wInv = cs.inv[cs.weapon];
+      const ax = W - 260, ay = H - 72;
+      const lgR = ctx.createLinearGradient(ax, ay, W - 20, ay);
+      lgR.addColorStop(0, 'rgba(10, 12, 16, 0.05)'); lgR.addColorStop(1, 'rgba(10, 12, 16, 0.72)');
+      ctx.fillStyle = lgR; ctx.fillRect(ax, ay, 240, 48);
+
+      ctx.textAlign = 'right';
+      if (cs.weapon === 'knife') {
+          ctx.font = `bold 28px ${FONT}`; ctx.fillStyle = '#ffffff';
+          ctx.fillText('∞', W - 34, ay + 34);
+      } else {
+          ctx.font = `bold 34px ${FONT}`;
+          ctx.fillStyle = wInv.mag <= 7 ? '#ff5555' : '#ffffff';
+          ctx.fillText(String(wInv.mag), W - 76, ay + 34);
+          ctx.font = `bold 20px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.65)';
+          ctx.fillText('/ ' + wInv.reserve, W - 32, ay + 32);
+      }
+      ctx.font = `bold 12px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fillText(wDef.name, W - 32, ay + 46);
+
+      // Weapon Slots list above ammo
+      const slots = [['ak47', '1'], ['awp', '2'], ['knife', '3']];
+      slots.forEach(([id, key], idx) => {
+          const sy = ay - 96 + idx * 30;
+          const active = cs.weapon === id;
+          ctx.fillStyle = active ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.28)';
+          ctx.fillRect(W - 148, sy, 128, 25);
+          if (active) { ctx.fillStyle = '#ffffff'; ctx.fillRect(W - 23, sy, 3, 25); }
+          csgoDrawWeaponIcon(ctx, id, W - 78, sy + 12, 0.72);
+          ctx.font = `bold 13px ${FONT}`; ctx.fillStyle = active ? '#ffffff' : 'rgba(255,255,255,0.5)';
+          ctx.textAlign = 'right'; ctx.fillText(key, W - 30, sy + 17);
+      });
+
+      // Reload or PointerLock prompt
+      ctx.textAlign = 'center';
+      if (cs.reloadingUntil > now) {
+          ctx.font = `bold 15px ${FONT}`; ctx.fillStyle = '#f5cd30';
+          ctx.fillText('RELOADING...', W / 2, H / 2 + 48);
+      } else if (document.pointerLockElement !== g?.canvas && gui.style.display === 'none') {
+          ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(W / 2 - 155, H / 2 + 34, 310, 26);
+          ctx.font = `bold 13px ${FONT}`; ctx.fillStyle = '#ffffff';
+          ctx.fillText('CLICK GAME TO LOCK MOUSE (ESC TO UNLOCK)', W / 2, H / 2 + 52);
+      }
+  }
 
   window.__SK_MODEL_RESTORE__ = () => {
       const g = resolveGame();
@@ -1401,7 +2247,22 @@
   };
 
   window.__SK_BUILD_TABS__();
-  window.addEventListener('keydown', (e) => { if (e.code === 'Insert') gui.style.display = gui.style.display === 'none' ? 'flex' : 'none'; });
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Insert') {
+      const opening = gui.style.display === 'none';
+      gui.style.display = opening ? 'flex' : 'none';
+      if (opening && document.pointerLockElement) { try { document.exitPointerLock(); } catch(_) {} }
+      return;
+    }
+    if (!state.csgoMode || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    const k = e.key.toLowerCase();
+    if (k === '1') csgoSwitchWeapon('ak47');
+    else if (k === '2') csgoSwitchWeapon('awp');
+    else if (k === '3') csgoSwitchWeapon('knife');
+    else if (k === 'q') csgoSwitchWeapon(runtime.csgo.lastWeapon);
+    else if (k === 'r') csgoReload();
+    else if (k === 'f') runtime.csgo.inspectUntil = performance.now() + 1800;
+  });
 
   // -------------------------------------------------------------------------
   // 6. CHEAT PIPELINE
@@ -1455,7 +2316,7 @@
       ctx.fillStyle = '#e0e2e6'; ctx.fillText(text, wx + 6, wy + 14);
     }
 
-    if (state.crosshair) {
+    if (state.crosshair && !(state.csgoMode && state.csgoHud)) {
         ctx.fillStyle = '#a4cb38';
         ctx.fillRect(window.innerWidth / 2 - 1, window.innerHeight / 2 - 4, 2, 8);
         ctx.fillRect(window.innerWidth / 2 - 4, window.innerHeight / 2 - 1, 8, 2);
@@ -1466,6 +2327,7 @@
     }
 
     if (!g || !g.ragdoll || !g.camera) { drawRenderQueue(); return; }
+    try { csgoUpdateStep(g, timestamp || performance.now()); } catch(e) {}
     
     if (g.events && !window.__ORIG_EMIT__) {
        window.__ORIG_EMIT__ = g.events.emit;
@@ -1526,7 +2388,7 @@
       }
     }
 
-    if ((state.walkEnabled || state.noclipEnabled) && bodies.torso && bodies.pelvis && bodies.torso.isEnabled()) {
+    if (((state.walkEnabled && !state.csgoMode) || state.noclipEnabled) && bodies.torso && bodies.pelvis && bodies.torso.isEnabled()) {
       const camFwd = new g.THREE.Vector3(); cam.getWorldDirection(camFwd);
       if (!state.noclipEnabled) camFwd.y = 0; // standard walk stays on ground
       camFwd.normalize();
@@ -1627,7 +2489,7 @@
       minX = Math.min(minX, sPos.x); minY = Math.min(minY, sPos.y); maxX = Math.max(maxX, sPos.x); maxY = Math.max(maxY, sPos.y);
     }
 
-    if (hasVisibleBones && state.espEnabled) {
+    if (hasVisibleBones && state.espEnabled && !state.csgoMode) {
       const pad = 12, bx = minX - pad, by = minY - pad, bw = (maxX - minX) + pad * 2, bh = (maxY - minY) + pad * 2;
       if (state.boxEsp) { ctx.strokeStyle = '#000000'; ctx.lineWidth = 3; ctx.strokeRect(bx, by, bw, bh); ctx.strokeStyle = '#97b621'; ctx.lineWidth = 1; ctx.strokeRect(bx, by, bw, bh); }
       if (state.skeletonEsp) {
@@ -1673,27 +2535,45 @@
     if (g.renderer && !window.__SK_ORIG_RENDER__) {
         window.__SK_ORIG_RENDER__ = g.renderer.render;
         g.renderer.render = function(scene, camera) {
-            if (state.thirdPerson && g.ragdoll && g.ragdoll.bodies.torso) {
-                const torsoPos = g.ragdoll.bodies.torso.translation();
-                const r = runtime.camAngles.radius;
-                const cx = torsoPos.x + r * Math.sin(runtime.camAngles.phi) * Math.sin(runtime.camAngles.theta);
-                const cy = torsoPos.y + r * Math.cos(runtime.camAngles.phi);
-                const cz = torsoPos.z + r * Math.sin(runtime.camAngles.phi) * Math.cos(runtime.camAngles.theta);
-                
-                camera.position.set(cx, cy, cz);
-                camera.lookAt(torsoPos.x, torsoPos.y, torsoPos.z);
+            if (state.csgoMode && g.ragdoll && g.ragdoll.bodies.torso) {
+                const cs = runtime.csgo;
+                const headB = g.ragdoll.bodies.head;
+                const torsoB = g.ragdoll.bodies.torso;
+                const crouching = keys.control || keys.c;
+                const basePos = (headB && headB.isEnabled()) ? headB.translation() : torsoB.translation();
+                const yOff = (headB && headB.isEnabled()) ? (crouching ? -0.02 : 0.28) : (crouching ? 0.35 : 0.68);
+                const fwdX = -Math.sin(cs.yaw), fwdZ = -Math.cos(cs.yaw);
+                const cm = runtime.customModel;
+                const extraFwd = (state.customModelEnabled && cm.rootGroup && cm.kind !== 'segmented') ? 0.18 : 0.04;
+                camera.position.set(basePos.x + fwdX * extraFwd, basePos.y + yOff, basePos.z + fwdZ * extraFwd);
+                camera.rotation.set(cs.pitch + cs.kickRot * 0.28, cs.yaw, 0, 'YXZ');
+                const targetFov = (cs.weapon === 'awp' && cs.scope === 1) ? 30.5 : (cs.weapon === 'awp' && cs.scope === 2) ? 7.5 : (state.camFov !== 34 ? Number(state.camFov) : 74);
+                if (camera.fov !== targetFov) { camera.fov = targetFov; camera.updateProjectionMatrix(); }
                 camera.updateMatrixWorld(true);
-            }
-            if (state.camFov !== 34) {
-                if (camera.fov !== state.camFov) { camera.fov = state.camFov; camera.updateProjectionMatrix(); }
             } else {
-                if (camera.fov !== 34) { camera.fov = 34; camera.updateProjectionMatrix(); }
+                if (state.thirdPerson && g.ragdoll && g.ragdoll.bodies.torso) {
+                    const torsoPos = g.ragdoll.bodies.torso.translation();
+                    const r = runtime.camAngles.radius;
+                    const cx = torsoPos.x + r * Math.sin(runtime.camAngles.phi) * Math.sin(runtime.camAngles.theta);
+                    const cy = torsoPos.y + r * Math.cos(runtime.camAngles.phi);
+                    const cz = torsoPos.z + r * Math.sin(runtime.camAngles.phi) * Math.cos(runtime.camAngles.theta);
+                    camera.position.set(cx, cy, cz);
+                    camera.lookAt(torsoPos.x, torsoPos.y, torsoPos.z);
+                    camera.updateMatrixWorld(true);
+                }
+                if (state.camFov !== 34) {
+                    if (camera.fov !== state.camFov) { camera.fov = state.camFov; camera.updateProjectionMatrix(); }
+                } else {
+                    if (camera.fov !== 34) { camera.fov = 34; camera.updateProjectionMatrix(); }
+                }
             }
             try { modelUpdateFrame(g); } catch(e) {}
             window.__SK_ORIG_RENDER__.call(this, scene, camera);
+            try { csgoRenderViewmodel(this, camera); } catch(e) {}
         };
     }
     
+    try { csgoDrawHud(g); } catch(e) {}
     drawRenderQueue();
   }
 
@@ -1721,6 +2601,17 @@
   window.addEventListener('mousemove', (e) => {
       window.__SK_MOUSE_X = e.clientX;
       window.__SK_MOUSE_Y = e.clientY;
+      const g = resolveGame();
+      if (state.csgoMode && (document.pointerLockElement === g?.canvas || window.__SK_MOUSE_BTNS[2])) {
+          const cs = runtime.csgo;
+          const zoomMul = cs.scope === 1 ? 0.42 : cs.scope === 2 ? 0.14 : 1.0;
+          const sens = (Number(state.csgoSens) || 10) * 0.00024 * zoomMul;
+          cs.yaw -= e.movementX * sens;
+          cs.pitch = Math.max(-1.5, Math.min(1.5, cs.pitch - e.movementY * sens));
+          cs.swayX = Math.max(-0.035, Math.min(0.035, cs.swayX - e.movementX * 0.00025));
+          cs.swayY = Math.max(-0.035, Math.min(0.035, cs.swayY + e.movementY * 0.00025));
+          return;
+      }
       if (runtime.isDraggingCam) {
           runtime.camAngles.theta -= e.movementX * 0.01;
           runtime.camAngles.phi -= e.movementY * 0.01;
@@ -1753,10 +2644,39 @@
       if (e.button === 2) runtime.isDraggingCam = false;
       if (e.button === 1) runtime.physgunState.body = null;
   });
+  const csgoCaptureDown = (e) => {
+      if (!state.csgoMode) return;
+      const g = resolveGame();
+      if (!g || e.target !== g.canvas) return;
+      if (gui.style.display !== 'none') return;
+      e.stopImmediatePropagation();
+      if (document.pointerLockElement !== g.canvas) {
+          try { g.canvas.requestPointerLock(); } catch(_) {}
+          return;
+      }
+      if (e.type === 'pointerdown') {
+          if (e.button === 0) { runtime.csgo.mouseDownL = true; csgoFire(g, false); }
+          else if (e.button === 2) { csgoFire(g, true); }
+      }
+  };
+  const csgoCaptureUp = (e) => {
+      if (!state.csgoMode) return;
+      if (e.button === 0) runtime.csgo.mouseDownL = false;
+  };
+  window.addEventListener('pointerdown', csgoCaptureDown, true);
+  window.addEventListener('mousedown', csgoCaptureDown, true);
+  window.addEventListener('pointerup', csgoCaptureUp, true);
+  window.addEventListener('mouseup', csgoCaptureUp, true);
   window.addEventListener('contextmenu', (e) => {
-      if (state.thirdPerson) e.preventDefault();
+      if (state.thirdPerson || state.csgoMode) e.preventDefault();
   });
   window.addEventListener('wheel', (e) => {
+      if (state.csgoMode && document.pointerLockElement === resolveGame()?.canvas) {
+          const order = ['ak47', 'awp', 'knife'];
+          const idx = order.indexOf(runtime.csgo.weapon);
+          csgoSwitchWeapon(order[(idx + (e.deltaY > 0 ? 1 : 2)) % 3]);
+          return;
+      }
       if (state.thirdPerson) {
           runtime.camAngles.radius += e.deltaY * 0.01;
           runtime.camAngles.radius = Math.max(2, Math.min(100, runtime.camAngles.radius));
@@ -1779,9 +2699,19 @@
     if (runtime.network.peer) runtime.network.peer.destroy();
     if (window.__SK_OTA_INTERVAL__) { clearInterval(window.__SK_OTA_INTERVAL__); delete window.__SK_OTA_INTERVAL__; }
     
-    // Restore Wumpus and clear custom model
+    // Restore Wumpus, clear custom model & CS:GO resources
     const g = resolveGame();
-    try { state.customModelEnabled = false; modelClearScene(g); } catch(_) {}
+    try { state.csgoMode = false; state.customModelEnabled = false; modelClearScene(g); } catch(_) {}
+    try {
+        if (document.pointerLockElement) document.exitPointerLock();
+        window.removeEventListener('pointerdown', csgoCaptureDown, true);
+        window.removeEventListener('mousedown', csgoCaptureDown, true);
+        window.removeEventListener('pointerup', csgoCaptureUp, true);
+        window.removeEventListener('mouseup', csgoCaptureUp, true);
+        runtime.csgo.targets.forEach(tg => { try { g?.scene?.remove(tg.mesh); g?.world?.removeRigidBody(tg.body); } catch(_){} });
+        runtime.csgo.tracers.forEach(tr => { try { g?.scene?.remove(tr.line); tr.geo.dispose(); tr.mat.dispose(); } catch(_){} });
+        if (runtime.csgo.vmScene) modelDisposeObject(runtime.csgo.vmScene);
+    } catch(_) {}
     if (g && g.scene) {
         for (let id in runtime.network.skeletons) {
             const sk = runtime.network.skeletons[id];
