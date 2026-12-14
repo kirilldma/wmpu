@@ -85,7 +85,17 @@
     <div id="tab-changelog" class="tab-content">
       <div class="changelog-entry">
         <div class="cl-ver">
-          <span>v1.5</span><span class="cl-tag">LATEST</span>
+          <span>v1.6</span><span class="cl-tag">LATEST</span>
+          <span class="cl-date">2026-12-14</span>
+        </div>
+        <div class="cl-item">CS:GO First-Person POV from Wumpus head + WASD walk/crouch <span class="feat">NEW</span></div>
+        <div class="cl-item">Real 3D Weapons (AK-47, AWP w/ 2x scope, Knife) &amp; .ogg audio</div>
+        <div class="cl-item">Authentic CS:GO HUD: Radar, Score/Timer, Killfeed, HP/Armor &amp; Ammo</div>
+        <div class="cl-item">Spawnable CS:GO Target Bots + CS:GO Phoenix preset</div>
+      </div>
+      <div class="changelog-entry">
+        <div class="cl-ver">
+          <span>v1.5</span>
           <span class="cl-date">2026-12-14</span>
         </div>
         <div class="cl-item">Custom Model Loader: Replace Wumpus with .glb/.gltf/.obj/.fbx or presets <span class="feat">NEW</span></div>
@@ -140,7 +150,7 @@
 </div>
 
 <script>
-const CDN = 'https://cdn.jsdelivr.net/gh/kirilldma/wmpu@e771283/gamesense_skeet.js';
+const CDN = 'https://cdn.jsdelivr.net/gh/kirilldma/wmpu@25c2801/gamesense_skeet.js';
 const loader = `fetch('${CDN}?v='+Date.now()).then(r=>r.text()).then(c=>eval(c))`;
 document.getElementById('lc').textContent = loader;
 
